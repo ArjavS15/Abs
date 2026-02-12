@@ -142,27 +142,28 @@ class PlegiAiAPITester:
             self.log(f"❌ FAILED - Exception: {str(e)}")
             return False
         
+        
         if success:
             required_fields = ['prediction', 'confidence', 'type', 'id', 'timestamp']
             for field in required_fields:
-                if field not in response:
+                if field not in response_data:
                     self.log(f"   ❌ Missing field: {field}")
                     return False
             
-            if response['type'] != 'text':
-                self.log(f"   ❌ Wrong type: expected 'text', got '{response['type']}'")
+            if response_data['type'] != 'text':
+                self.log(f"   ❌ Wrong type: expected 'text', got '{response_data['type']}'")
                 return False
                 
-            if not (0 <= response['confidence'] <= 100):
-                self.log(f"   ❌ Invalid confidence: {response['confidence']}")
+            if not (0 <= response_data['confidence'] <= 100):
+                self.log(f"   ❌ Invalid confidence: {response_data['confidence']}")
                 return False
                 
-            if response['prediction'] not in ['AI Generated', 'Human Written', 'Mixed']:
-                self.log(f"   ❌ Invalid prediction: {response['prediction']}")
+            if response_data['prediction'] not in ['AI Generated', 'Human Written', 'Mixed']:
+                self.log(f"   ❌ Invalid prediction: {response_data['prediction']}")
                 return False
                 
-            self.log(f"   ✓ Prediction: {response['prediction']}")
-            self.log(f"   ✓ Confidence: {response['confidence']}%")
+            self.log(f"   ✓ Prediction: {response_data['prediction']}")
+            self.log(f"   ✓ Confidence: {response_data['confidence']}%")
             return True
         return False
 
