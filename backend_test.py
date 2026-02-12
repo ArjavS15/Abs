@@ -103,18 +103,44 @@ class PlegiAiAPITester:
         """Test text analysis endpoint"""
         test_text = "This is a sample text for AI detection analysis. It contains various patterns that could be analyzed for AI generation detection."
         
+        # Send as form data, not JSON
         form_data = {
             'type': 'text',
             'data': test_text
         }
         
-        success, response = self.run_test(
-            "Text Analysis",
-            "POST",
-            "/analyze",
-            200,
-            data=form_data
-        )
+        # Use requests directly for form data
+        url = f"{self.api_url}/analyze"
+        headers = {}
+        if self.token:
+            headers['Authorization'] = f'Bearer {self.token}'
+        
+        self.tests_run += 1
+        self.log(f"🔍 Testing Text Analysis...")
+        self.log(f"   URL: {url}")
+        
+        try:
+            response = requests.post(url, data=form_data, headers=headers, timeout=30)
+            success = response.status_code == 200
+            if success:
+                self.tests_passed += 1
+                self.log(f"✅ PASSED - Status: {response.status_code}")
+                try:
+                    response_data = response.json()
+                except:
+                    self.log(f"❌ Invalid JSON response")
+                    return False
+            else:
+                self.log(f"❌ FAILED - Expected 200, got {response.status_code}")
+                try:
+                    error_details = response.json()
+                    self.log(f"   Error details: {error_details}")
+                except:
+                    self.log(f"   Error text: {response.text[:200]}")
+                return False
+        except Exception as e:
+            self.log(f"❌ FAILED - Exception: {str(e)}")
+            return False
         
         if success:
             required_fields = ['prediction', 'confidence', 'type', 'id', 'timestamp']
