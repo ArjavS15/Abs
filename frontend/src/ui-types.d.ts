@@ -68,3 +68,46 @@ declare module '@/components/ui/sonner' {
   export interface ToasterProps {}
   export const Toaster: React.FC<ToasterProps>;
 }
+
+declare module '@/components/ui/textarea' {
+  import * as React from 'react';
+  
+  interface TextareaProps extends React.TextareaHTMLAttributes<HTMLTextAreaElement> {}
+  
+  export const Textarea: React.ForwardRefExoticComponent<TextareaProps & React.RefAttributes<HTMLTextAreaElement>>;
+}
+
+declare module '@/components/ui/table' {
+  import * as React from 'react';
+  
+  interface TableProps extends React.HTMLAttributes<HTMLTableElement> {
+    children?: React.ReactNode;
+  }
+  
+  interface TableHeaderProps extends React.HTMLAttributes<HTMLTableSectionElement> {
+    children?: React.ReactNode;
+  }
+  
+  interface TableBodyProps extends React.HTMLAttributes<HTMLTableSectionElement> {
+    children?: React.ReactNode;
+  }
+  
+  interface TableRowProps extends React.HTMLAttributes<HTMLTableRowElement> {
+    children?: React.ReactNode;
+  }
+  
+  interface TableHeadProps extends React.ThHTMLAttributes<HTMLTableCellElement> {
+    children?: React.ReactNode;
+  }
+  
+  interface TableCellProps extends React.TdHTMLAttributes<HTMLTableCellElement> {
+    children?: React.ReactNode;
+  }
+  
+  export const Table: React.FC<TableProps>;
+  export const TableHeader: React.FC<TableHeaderProps>;
+  export const TableBody: React.FC<TableBodyProps>;
+  export const TableRow: React.FC<TableRowProps>;
+  export const TableHead: React.FC<TableHeadProps>;
+  export const TableCell: React.FC<TableCellProps>;
+}
