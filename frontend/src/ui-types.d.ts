@@ -65,8 +65,22 @@ declare module '@/components/ui/label' {
 }
 
 declare module '@/components/ui/sonner' {
-  export interface ToasterProps {}
+  export interface ToasterProps {
+    position?: string;
+    richColors?: boolean;
+  }
   export const Toaster: React.FC<ToasterProps>;
+}
+
+declare module '@/components/ui/badge' {
+  import * as React from 'react';
+  
+  interface BadgeProps extends React.HTMLAttributes<HTMLSpanElement> {
+    variant?: string;
+    children?: React.ReactNode;
+  }
+  
+  export const Badge: React.FC<BadgeProps>;
 }
 
 declare module '@/components/ui/textarea' {
