@@ -2,365 +2,417 @@ import requests
 import sys
 import json
 from datetime import datetime
-import tempfile
-import os
 
-class PlegiAiAPITester:
+class PlegiAITester:
     def __init__(self, base_url="https://plegi-verify.preview.emergentagent.com"):
         self.base_url = base_url
-        self.api_url = f"{base_url}/api"
-        self.token = None
+        self.user_token = None
+        self.admin_token = None
         self.tests_run = 0
         self.tests_passed = 0
-        self.user_id = None
+        self.test_user_id = None
 
-    def log(self, message):
-        print(f"[{datetime.now().strftime('%H:%M:%S')}] {message}")
-
-    def run_test(self, name, method, endpoint, expected_status, data=None, files=None):
+    def run_test(self, name, method, endpoint, expected_status, data=None, token=None, files=None):
         """Run a single API test"""
-        url = f"{self.api_url}/{endpoint.lstrip('/')}"
-        headers = {}
+        url = f"{self.base_url}/api/{endpoint}"
+        headers = {'Content-Type': 'application/json'}
+        if token:
+            headers['Authorization'] = f'Bearer {token}'
         
-        if self.token:
-            headers['Authorization'] = f'Bearer {self.token}'
-        
-        # Don't set Content-Type for FormData
-        if not files and data and not isinstance(data, dict):
-            headers['Content-Type'] = 'application/json'
+        if files:
+            # Remove Content-Type for file uploads
+            headers.pop('Content-Type', None)
 
         self.tests_run += 1
-        self.log(f"🔍 Testing {name}...")
-        self.log(f"   URL: {url}")
+        print(f"\n🔍 Testing {name}...")
+        print(f"   URL: {url}")
         
         try:
             if method == 'GET':
-                response = requests.get(url, headers=headers, timeout=30)
+                response = requests.get(url, headers=headers)
             elif method == 'POST':
                 if files:
-                    response = requests.post(url, data=data, files=files, headers=headers, timeout=30)
+                    response = requests.post(url, headers=headers, files=files, data=data)
                 else:
-                    response = requests.post(url, json=data, headers=headers, timeout=30)
+                    response = requests.post(url, json=data, headers=headers)
+            elif method == 'PATCH':
+                response = requests.patch(url, json=data, headers=headers)
+            elif method == 'DELETE':
+                response = requests.delete(url, headers=headers)
 
             success = response.status_code == expected_status
             if success:
                 self.tests_passed += 1
-                self.log(f"✅ PASSED - Status: {response.status_code}")
+                print(f"✅ Passed - Status: {response.status_code}")
                 try:
                     return True, response.json() if response.content else {}
                 except:
                     return True, {}
             else:
-                self.log(f"❌ FAILED - Expected {expected_status}, got {response.status_code}")
+                print(f"❌ Failed - Expected {expected_status}, got {response.status_code}")
                 try:
-                    error_details = response.json()
-                    self.log(f"   Error details: {error_details}")
+                    error_detail = response.json()
+                    print(f"   Error: {error_detail}")
                 except:
-                    self.log(f"   Error text: {response.text[:200]}")
+                    print(f"   Response: {response.text}")
                 return False, {}
 
         except Exception as e:
-            self.log(f"❌ FAILED - Exception: {str(e)}")
+            print(f"❌ Failed - Error: {str(e)}")
             return False, {}
 
     def test_root_endpoint(self):
-        """Test root API endpoint"""
-        return self.run_test("Root API", "GET", "/", 200)
+        """Test API root endpoint"""
+        success, response = self.run_test(
+            "API Root",
+            "GET",
+            "",
+            200
+        )
+        return success
 
-    def test_register(self, email, password, full_name):
+    def test_user_registration(self):
         """Test user registration"""
+        test_user = {
+            "email": f"testuser_{datetime.now().strftime('%H%M%S')}@test.com",
+            "password": "TestPass123!",
+            "full_name": "Test User"
+        }
+        
         success, response = self.run_test(
             "User Registration",
             "POST",
-            "/auth/register",
+            "auth/register",
             201,
-            data={"email": email, "password": password, "full_name": full_name}
+            data=test_user
         )
-        if success and 'access_token' in response:
-            self.token = response['access_token']
-            self.user_id = response.get('user', {}).get('id')
-            self.log(f"   Token acquired: {self.token[:20]}...")
-            return True
-        return False
-
-    def test_login(self, email, password):
-        """Test user login"""
-        success, response = self.run_test(
-            "User Login",
-            "POST",
-            "/auth/login",
-            200,
-            data={"email": email, "password": password}
-        )
-        if success and 'access_token' in response:
-            self.token = response['access_token']
-            self.user_id = response.get('user', {}).get('id')
-            self.log(f"   Token acquired: {self.token[:20]}...")
-            return True
-        return False
-
-    def test_text_analysis(self):
-        """Test text analysis endpoint"""
-        test_text = "This is a sample text for AI detection analysis. It contains various patterns that could be analyzed for AI generation detection."
         
-        # Send as form data, not JSON
-        form_data = {
-            'type': 'text',
-            'data': test_text
+        if success and 'access_token' in response:
+            self.user_token = response['access_token']
+            self.test_user_id = response.get('user', {}).get('id')
+            print(f"   User registered: {test_user['email']}")
+        
+        return success
+
+    def test_admin_login(self):
+        """Test admin login"""
+        admin_creds = {
+            "email": "admin@plegiai.com",
+            "password": "Admin@123"
         }
         
-        # Use requests directly for form data
-        url = f"{self.api_url}/analyze"
-        headers = {}
-        if self.token:
-            headers['Authorization'] = f'Bearer {self.token}'
+        success, response = self.run_test(
+            "Admin Login",
+            "POST",
+            "auth/login",
+            200,
+            data=admin_creds
+        )
         
-        self.tests_run += 1
-        self.log(f"🔍 Testing Text Analysis...")
-        self.log(f"   URL: {url}")
+        if success and 'access_token' in response:
+            self.admin_token = response['access_token']
+            print(f"   Admin logged in successfully")
         
-        try:
-            response = requests.post(url, data=form_data, headers=headers, timeout=30)
-            success = response.status_code == 200
-            if success:
-                self.tests_passed += 1
-                self.log(f"✅ PASSED - Status: {response.status_code}")
-                try:
-                    response_data = response.json()
-                except:
-                    self.log(f"❌ Invalid JSON response")
-                    return False
-            else:
-                self.log(f"❌ FAILED - Expected 200, got {response.status_code}")
-                try:
-                    error_details = response.json()
-                    self.log(f"   Error details: {error_details}")
-                except:
-                    self.log(f"   Error text: {response.text[:200]}")
-                return False
-        except Exception as e:
-            self.log(f"❌ FAILED - Exception: {str(e)}")
+        return success
+
+    def test_grammar_check(self):
+        """Test grammar checker"""
+        if not self.user_token:
+            print("❌ Skipping grammar test - no user token")
+            return False
+            
+        test_text = {
+            "text": "This are a test sentence with grammar error.",
+            "language": "en-US"
+        }
+        
+        success, response = self.run_test(
+            "Grammar Check",
+            "POST",
+            "grammar/check",
+            200,
+            data=test_text,
+            token=self.user_token
+        )
+        
+        if success:
+            print(f"   Found {response.get('total_errors', 0)} grammar errors")
+        
+        return success
+
+    def test_paraphrase(self):
+        """Test paraphraser"""
+        if not self.user_token:
+            print("❌ Skipping paraphrase test - no user token")
+            return False
+            
+        test_data = {
+            "text": "The quick brown fox jumps over the lazy dog.",
+            "mode": "standard",
+            "strength": 5
+        }
+        
+        success, response = self.run_test(
+            "Paraphrase Text",
+            "POST",
+            "paraphrase/",
+            200,
+            data=test_data,
+            token=self.user_token
+        )
+        
+        if success:
+            print(f"   Original: {test_data['text'][:50]}...")
+            print(f"   Paraphrased: {response.get('paraphrased_text', '')[:50]}...")
+        
+        return success
+
+    def test_plagiarism_check(self):
+        """Test plagiarism checker"""
+        if not self.user_token:
+            print("❌ Skipping plagiarism test - no user token")
+            return False
+            
+        test_text = {
+            "text": "Artificial intelligence has revolutionized numerous industries by automating complex tasks."
+        }
+        
+        success, response = self.run_test(
+            "Plagiarism Check",
+            "POST",
+            "plagiarism/check",
+            200,
+            data=test_text,
+            token=self.user_token
+        )
+        
+        if success:
+            print(f"   Plagiarism: {response.get('plagiarism_percentage', 0)}%")
+            print(f"   Verdict: {response.get('verdict', 'Unknown')}")
+        
+        return success
+
+    def test_ai_detector(self):
+        """Test AI detector"""
+        if not self.user_token:
+            print("❌ Skipping AI detector test - no user token")
+            return False
+            
+        test_text = {
+            "text": "This is a sample text to test AI detection capabilities using advanced algorithms."
+        }
+        
+        success, response = self.run_test(
+            "AI Detection",
+            "POST",
+            "ai-detector/",
+            200,
+            data=test_text,
+            token=self.user_token
+        )
+        
+        if success:
+            print(f"   AI Probability: {response.get('ai_probability', 0)}%")
+            print(f"   Verdict: {response.get('verdict', 'Unknown')}")
+        
+        return success
+
+    def test_humanizer(self):
+        """Test humanizer"""
+        if not self.user_token:
+            print("❌ Skipping humanizer test - no user token")
+            return False
+            
+        test_text = {
+            "text": "The implementation of artificial intelligence systems requires careful consideration of various factors."
+        }
+        
+        success, response = self.run_test(
+            "Humanize Text",
+            "POST",
+            "humanizer/",
+            200,
+            data=test_text,
+            token=self.user_token
+        )
+        
+        if success:
+            print(f"   Original: {test_text['text'][:50]}...")
+            print(f"   Humanized: {response.get('humanized_text', '')[:50]}...")
+        
+        return success
+
+    def test_file_upload(self):
+        """Test file upload"""
+        if not self.user_token:
+            print("❌ Skipping file upload test - no user token")
+            return False
+            
+        # Create a simple text file for testing
+        test_content = "This is a test document for file upload functionality."
+        
+        files = {
+            'file': ('test.txt', test_content, 'text/plain')
+        }
+        
+        success, response = self.run_test(
+            "File Upload",
+            "POST",
+            "upload/file",
+            200,
+            files=files,
+            token=self.user_token
+        )
+        
+        if success:
+            print(f"   Extracted text length: {response.get('text_length', 0)} chars")
+            print(f"   File size: {response.get('file_size_mb', 0)} MB")
+        
+        return success
+
+    def test_admin_analytics(self):
+        """Test admin analytics"""
+        if not self.admin_token:
+            print("❌ Skipping admin analytics test - no admin token")
+            return False
+            
+        success, response = self.run_test(
+            "Admin Analytics",
+            "GET",
+            "admin/analytics",
+            200,
+            token=self.admin_token
+        )
+        
+        if success:
+            users = response.get('users', {})
+            checks = response.get('checks', {})
+            print(f"   Total users: {users.get('total', 0)}")
+            print(f"   Total checks: {checks.get('total', 0)}")
+        
+        return success
+
+    def test_admin_users(self):
+        """Test admin user management"""
+        if not self.admin_token:
+            print("❌ Skipping admin users test - no admin token")
+            return False
+            
+        success, response = self.run_test(
+            "Admin Get Users",
+            "GET",
+            "admin/users",
+            200,
+            token=self.admin_token
+        )
+        
+        if success:
+            users = response.get('users', [])
+            print(f"   Found {len(users)} users")
+        
+        return success
+
+    def test_admin_settings(self):
+        """Test admin settings"""
+        if not self.admin_token:
+            print("❌ Skipping admin settings test - no admin token")
+            return False
+            
+        # Get settings
+        success, response = self.run_test(
+            "Admin Get Settings",
+            "GET",
+            "admin/settings",
+            200,
+            token=self.admin_token
+        )
+        
+        if not success:
             return False
         
-        
-        if success:
-            required_fields = ['prediction', 'confidence', 'type', 'id', 'timestamp']
-            for field in required_fields:
-                if field not in response_data:
-                    self.log(f"   ❌ Missing field: {field}")
-                    return False
-            
-            if response_data['type'] != 'text':
-                self.log(f"   ❌ Wrong type: expected 'text', got '{response_data['type']}'")
-                return False
-                
-            if not (0 <= response_data['confidence'] <= 100):
-                self.log(f"   ❌ Invalid confidence: {response_data['confidence']}")
-                return False
-                
-            if response_data['prediction'] not in ['AI Generated', 'Human Written', 'Mixed']:
-                self.log(f"   ❌ Invalid prediction: {response_data['prediction']}")
-                return False
-                
-            self.log(f"   ✓ Prediction: {response_data['prediction']}")
-            self.log(f"   ✓ Confidence: {response_data['confidence']}%")
-            return True
-        return False
-
-    def test_image_analysis(self):
-        """Test image analysis endpoint"""
-        # Create a minimal test image file
-        with tempfile.NamedTemporaryFile(suffix='.jpg', delete=False) as tmp_file:
-            # Write minimal JPEG header
-            tmp_file.write(b'\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x01\x00H\x00H\x00\x00\xff\xdb\x00C\x00\x08\x06\x06\x07\x06\x05\x08\x07\x07\x07\t\t\x08\n\x0c\x14\r\x0c\x0b\x0b\x0c\x19\x12\x13\x0f')
-            tmp_file_path = tmp_file.name
-
-        try:
-            with open(tmp_file_path, 'rb') as f:
-                files = {'file': ('test.jpg', f, 'image/jpeg')}
-                form_data = {'type': 'image'}
-                
-                success, response = self.run_test(
-                    "Image Analysis",
-                    "POST",
-                    "/analyze",
-                    200,
-                    data=form_data,
-                    files=files
-                )
-                
-                if success and response.get('type') == 'image':
-                    self.log(f"   ✓ Prediction: {response['prediction']}")
-                    self.log(f"   ✓ Confidence: {response['confidence']}%")
-                    return True
-        finally:
-            os.unlink(tmp_file_path)
-        
-        return False
-
-    def test_video_analysis(self):
-        """Test video analysis endpoint"""
-        # Create a minimal test video file
-        with tempfile.NamedTemporaryFile(suffix='.mp4', delete=False) as tmp_file:
-            # Write minimal MP4 header
-            tmp_file.write(b'\x00\x00\x00 ftypmp42\x00\x00\x00\x00mp42isom')
-            tmp_file_path = tmp_file.name
-
-        try:
-            with open(tmp_file_path, 'rb') as f:
-                files = {'file': ('test.mp4', f, 'video/mp4')}
-                form_data = {'type': 'video'}
-                
-                success, response = self.run_test(
-                    "Video Analysis",
-                    "POST",
-                    "/analyze",
-                    200,
-                    data=form_data,
-                    files=files
-                )
-                
-                if success and response.get('type') == 'video':
-                    self.log(f"   ✓ Prediction: {response['prediction']}")
-                    self.log(f"   ✓ Confidence: {response['confidence']}%")
-                    return True
-        finally:
-            os.unlink(tmp_file_path)
-        
-        return False
-
-    def test_humanize_text(self):
-        """Test humanize endpoint"""
-        test_text = "This AI generated text needs to be humanized for better readability and natural flow."
+        # Update settings
+        update_data = {
+            "ai_detection_threshold": 75.0,
+            "max_file_size_mb": 15
+        }
         
         success, response = self.run_test(
-            "Text Humanization",
-            "POST",
-            "/humanize",
+            "Admin Update Settings",
+            "PATCH",
+            "admin/settings",
             200,
-            data={"text": test_text}
+            data=update_data,
+            token=self.admin_token
         )
         
-        if success:
-            required_fields = ['original_text', 'humanized_text']
-            for field in required_fields:
-                if field not in response:
-                    self.log(f"   ❌ Missing field: {field}")
-                    return False
-            
-            if response['original_text'] != test_text:
-                self.log(f"   ❌ Original text mismatch")
-                return False
-                
-            self.log(f"   ✓ Original: {response['original_text'][:50]}...")
-            self.log(f"   ✓ Humanized: {response['humanized_text'][:50]}...")
-            return True
-        return False
+        return success
 
-    def test_history(self):
-        """Test history endpoint"""
+    def test_unauthorized_access(self):
+        """Test unauthorized access to protected endpoints"""
         success, response = self.run_test(
-            "Analysis History",
-            "GET",
-            "/history",
-            200
+            "Unauthorized Grammar Check",
+            "POST",
+            "grammar/check",
+            401,
+            data={"text": "test"}
         )
-        
-        if success:
-            if not isinstance(response, list):
-                self.log(f"   ❌ Expected array, got {type(response)}")
-                return False
-            
-            self.log(f"   ✓ Found {len(response)} history items")
-            
-            # Check structure of first item if exists
-            if response:
-                item = response[0]
-                required_fields = ['id', 'prediction', 'confidence', 'type', 'timestamp']
-                for field in required_fields:
-                    if field not in item:
-                        self.log(f"   ❌ Missing field in history item: {field}")
-                        return False
-                        
-                self.log(f"   ✓ Recent item: {item['type']} - {item['prediction']}")
-            
-            return True
-        return False
+        return success
 
-    def test_authentication_required(self):
-        """Test endpoints require authentication"""
-        # Temporarily clear token
-        original_token = self.token
-        self.token = None
-        
-        success, _ = self.run_test(
-            "Protected Endpoint (No Auth)",
+    def test_admin_only_access(self):
+        """Test admin-only access with user token"""
+        if not self.user_token:
+            print("❌ Skipping admin access test - no user token")
+            return False
+            
+        success, response = self.run_test(
+            "User Access to Admin Endpoint",
             "GET",
-            "/history",
-            401
+            "admin/analytics",
+            403,
+            token=self.user_token
         )
-        
-        # Restore token
-        self.token = original_token
         return success
 
 def main():
-    tester = PlegiAiAPITester()
+    print("🚀 Starting PlegiAI Backend API Tests")
+    print("=" * 50)
     
-    # Test data
-    test_user_email = f"test_user_{datetime.now().strftime('%H%M%S')}@example.com"
-    test_password = "TestPassword123!"
-    test_full_name = "Test User"
+    tester = PlegiAITester()
     
-    print("=" * 60)
-    print("🚀 PlegiAi API Testing Suite")
-    print("=" * 60)
+    # Test sequence
+    tests = [
+        ("API Root", tester.test_root_endpoint),
+        ("User Registration", tester.test_user_registration),
+        ("Admin Login", tester.test_admin_login),
+        ("Grammar Check", tester.test_grammar_check),
+        ("Paraphrase", tester.test_paraphrase),
+        ("Plagiarism Check", tester.test_plagiarism_check),
+        ("AI Detector", tester.test_ai_detector),
+        ("Humanizer", tester.test_humanizer),
+        ("File Upload", tester.test_file_upload),
+        ("Admin Analytics", tester.test_admin_analytics),
+        ("Admin Users", tester.test_admin_users),
+        ("Admin Settings", tester.test_admin_settings),
+        ("Unauthorized Access", tester.test_unauthorized_access),
+        ("Admin-Only Access", tester.test_admin_only_access),
+    ]
     
-    # Test API root
-    if not tester.test_root_endpoint()[0]:
-        print("❌ API root endpoint failed - stopping tests")
+    for test_name, test_func in tests:
+        try:
+            test_func()
+        except Exception as e:
+            print(f"❌ {test_name} failed with exception: {str(e)}")
+    
+    # Print results
+    print("\n" + "=" * 50)
+    print(f"📊 Test Results: {tester.tests_passed}/{tester.tests_run} passed")
+    
+    if tester.tests_passed == tester.tests_run:
+        print("🎉 All tests passed!")
+        return 0
+    else:
+        print(f"⚠️  {tester.tests_run - tester.tests_passed} tests failed")
         return 1
-    
-    # Test registration
-    if not tester.test_register(test_user_email, test_password, test_full_name):
-        print("❌ Registration failed - stopping tests")
-        return 1
-    
-    # Test protected endpoints without auth (should fail)
-    tester.test_authentication_required()
-    
-    # Test text analysis
-    if not tester.test_text_analysis():
-        print("❌ Text analysis failed")
-    
-    # Test image analysis
-    if not tester.test_image_analysis():
-        print("❌ Image analysis failed")
-    
-    # Test video analysis  
-    if not tester.test_video_analysis():
-        print("❌ Video analysis failed")
-    
-    # Test humanize
-    if not tester.test_humanize_text():
-        print("❌ Text humanization failed")
-    
-    # Test history
-    if not tester.test_history():
-        print("❌ History retrieval failed")
-    
-    # Test login with existing user
-    tester.token = None  # Clear token
-    if not tester.test_login(test_user_email, test_password):
-        print("❌ Login failed")
-    
-    # Print final results
-    print("\n" + "=" * 60)
-    print(f"📊 Test Results: {tester.tests_passed}/{tester.tests_run} tests passed")
-    print(f"🎯 Success Rate: {(tester.tests_passed/tester.tests_run*100):.1f}%")
-    print("=" * 60)
-    
-    return 0 if tester.tests_passed == tester.tests_run else 1
 
 if __name__ == "__main__":
     sys.exit(main())

@@ -17,6 +17,7 @@ async def check_plagiarism(
     current_user: User = Depends(get_current_user)
 ):
     """Check plagiarism using TF-IDF and cosine similarity"""
+    from server import db
     
     # Check if feature is enabled
     settings = await db.settings.find_one()

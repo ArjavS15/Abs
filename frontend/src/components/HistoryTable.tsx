@@ -38,11 +38,11 @@ export const HistoryTable = ({ history }: HistoryTableProps) => {
             <TableRow key={item.id} data-testid="history-row">
               <TableCell className="capitalize font-medium">{item.type}</TableCell>
               <TableCell>
-                <Badge variant={getBadgeVariant(item.prediction)} data-testid="history-badge">
+                <Badge variant={getBadgeVariant(item.prediction || '')} data-testid="history-badge">
                   {item.prediction}
                 </Badge>
               </TableCell>
-              <TableCell className="font-medium">{item.confidence.toFixed(0)}%</TableCell>
+              <TableCell className="font-medium">{item.confidence?.toFixed(0)}%</TableCell>
               <TableCell className="max-w-xs truncate text-slate-600">{item.preview || 'N/A'}</TableCell>
               <TableCell className="text-slate-600">
                 {new Date(item.timestamp).toLocaleDateString()}

@@ -14,6 +14,7 @@ async def get_all_users(
     admin: User = Depends(require_admin)
 ):
     """Get all users"""
+    from server import db
     users = await db.users.find({}, {"_id": 0, "password": 0}).to_list(1000)
     
     # Convert timestamps
@@ -29,6 +30,7 @@ async def delete_user(
     admin: User = Depends(require_admin)
 ):
     """Delete a user"""
+    from server import db
     result = await db.users.delete_one({"id": user_id})
     
     if result.deleted_count == 0:
@@ -46,6 +48,7 @@ async def update_user_status(
     admin: User = Depends(require_admin)
 ):
     """Block or unblock a user"""
+    from server import db
     result = await db.users.update_one(
         {"id": user_id},
         {"$set": {"is_active": request.is_active}}
@@ -65,6 +68,7 @@ async def get_activity_logs(
     action: str = None
 ):
     """Get activity logs"""
+    from server import db
     query = {}
     if action:
         query["action"] = action
@@ -84,6 +88,7 @@ async def get_all_documents(
     limit: int = 50
 ):
     """Get all uploaded documents"""
+    from server import db
     docs = await db.documents.find({}, {"_id": 0}).sort("created_at", -1).limit(limit).to_list(limit)
     
     # Convert timestamps
@@ -99,6 +104,7 @@ async def delete_document(
     admin: User = Depends(require_admin)
 ):
     """Delete a document"""
+    from server import db
     result = await db.documents.delete_one({"id": document_id})
     
     if result.deleted_count == 0:
@@ -112,6 +118,7 @@ async def get_analytics(
     admin: User = Depends(require_admin)
 ):
     """Get platform analytics"""
+    from server import db
     
     # Total users
     total_users = await db.users.count_documents({"role": "user"})
@@ -165,6 +172,7 @@ async def get_settings(
     admin: User = Depends(require_admin)
 ):
     """Get system settings"""
+    from server import db
     settings = await db.settings.find_one({}, {"_id": 0})
     
     if not settings:
@@ -193,6 +201,8 @@ async def update_settings(
     admin: User = Depends(require_admin)
 ):
     """Update system settings"""
+    from server import db
+    from datetime import timezone
     
     # Build update dict with only provided fields
     update_data = {k: v for k, v in request.model_dump().items() if v is not None}

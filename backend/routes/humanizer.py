@@ -16,6 +16,7 @@ async def humanize_text(
     current_user: User = Depends(get_current_user)
 ):
     """Humanize AI-generated text using Gemini"""
+    from server import db
     
     # Check if feature is enabled
     settings = await db.settings.find_one()

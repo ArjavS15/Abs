@@ -15,6 +15,7 @@ async def upload_file(
     current_user: User = Depends(get_current_user)
 ):
     """Upload and extract text from file"""
+    from server import db
     
     # Get max file size from settings
     settings = await db.settings.find_one()

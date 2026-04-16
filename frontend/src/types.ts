@@ -139,3 +139,18 @@ export interface ActivityLog {
   timestamp: string;
   ip_address?: string;
 }
+
+export interface HistoryItem {
+  id: string;
+  user_id: string;
+  user_email: string;
+  action: string;
+  input_text?: string;
+  output_data?: any;
+  timestamp: string;
+  ip_address?: string;
+  type?: string;
+  prediction?: string;
+  confidence?: number;
+  preview?: string;
+}

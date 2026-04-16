@@ -16,6 +16,7 @@ async def detect_ai(
     current_user: User = Depends(get_current_user)
 ):
     """Detect AI-generated content using perplexity-based analysis"""
+    from server import db
     
     # Check if feature is enabled
     settings = await db.settings.find_one()

@@ -3,7 +3,11 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { Navbar } from '@/components/Navbar';
 import { AuthModal } from '@/components/AuthModal';
 import { LandingPage } from '@/pages/LandingPage';
-import { Dashboard } from '@/pages/Dashboard';
+import { WritingAssistant } from '@/pages/WritingAssistant';
+import { AdminLayout } from '@/components/AdminLayout';
+import { AdminDashboard } from '@/pages/admin/AdminDashboard';
+import { AdminUsers } from '@/pages/admin/AdminUsers';
+import { AdminSettings } from '@/pages/admin/AdminSettings';
 import { Toaster } from '@/components/ui/sonner';
 import { User } from '@/types';
 import { setAuthToken } from '@/api';
@@ -15,7 +19,6 @@ function App() {
   const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
 
   useEffect(() => {
-    // Check if user is logged in
     const storedUser = localStorage.getItem('user');
     if (storedUser) {
       setUser(JSON.parse(storedUser));
@@ -45,6 +48,8 @@ function App() {
     setAuthModalOpen(true);
   };
 
+  const isAdmin = user?.role === 'admin';
+
   return (
     <BrowserRouter>
       <div className="App">
@@ -61,17 +66,36 @@ function App() {
             path="/"
             element={
               user ? (
-                <Navigate to="/dashboard" replace />
+                isAdmin ? <Navigate to="/admin" replace /> : <Navigate to="/assistant" replace />
               ) : (
                 <LandingPage onGetStarted={openSignUp} />
               )
             }
           />
+          
           <Route
-            path="/dashboard"
+            path="/assistant"
             element={
               user ? (
-                <Dashboard />
+                user.role === 'admin' ? <Navigate to="/admin" replace /> : <WritingAssistant />
+              ) : (
+                <Navigate to="/" replace />
+              )
+            }
+          />
+
+          {/* Admin Routes */}
+          <Route
+            path="/admin/*"
+            element={
+              user?.role === 'admin' ? (
+                <AdminLayout>
+                  <Routes>
+                    <Route index element={<AdminDashboard />} />
+                    <Route path="users" element={<AdminUsers />} />
+                    <Route path="settings" element={<AdminSettings />} />
+                  </Routes>
+                </AdminLayout>
               ) : (
                 <Navigate to="/" replace />
               )
