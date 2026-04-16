@@ -1,18 +1,17 @@
-from fastapi import FastAPI, APIRouter, HTTPException, Depends, status, UploadFile, File, Form
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from fastapi import FastAPI, APIRouter
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
 import os
 import logging
 from pathlib import Path
-from pydantic import BaseModel, Field, ConfigDict, EmailStr
-from typing import List, Optional, Literal
-import uuid
-from datetime import datetime, timezone, timedelta
-import jwt
-from passlib.context import CryptContext
-import random
+from datetime import datetime, timezone
+
+# Import routes
+from routes import auth, grammar, paraphrase, plagiarism, ai_detector, humanizer, upload, admin as admin_routes
+from models.user_model import User
+from models.settings_model import SystemSettings
+from utils.auth import hash_password
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -22,17 +21,8 @@ mongo_url = os.environ['MONGO_URL']
 client = AsyncIOMotorClient(mongo_url)
 db = client[os.environ['DB_NAME']]
 
-# JWT Configuration
-SECRET_KEY = os.environ.get('SECRET_KEY', 'your-secret-key-change-in-production-2024')
-ALGORITHM = "HS256"
-ACCESS_TOKEN_EXPIRE_MINUTES = 30 * 24 * 60  # 30 days
-
-# Password hashing
-pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
-security = HTTPBearer()
-
 # Create the main app without a prefix
-app = FastAPI()
+app = FastAPI(title="PlegiAi API", version="2.0")
 
 # Create a router with the /api prefix
 api_router = APIRouter(prefix="/api")
@@ -44,269 +34,96 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-
-# ===== MODELS =====
-class UserCreate(BaseModel):
-    email: EmailStr
-    password: str
-    full_name: str
-
-class UserLogin(BaseModel):
-    email: EmailStr
-    password: str
-
-class User(BaseModel):
-    model_config = ConfigDict(extra="ignore")
-    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    email: EmailStr
-    full_name: str
-    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
-
-class Token(BaseModel):
-    access_token: str
-    token_type: str
-    user: User
-
-class AnalyzeRequest(BaseModel):
-    type: Literal["text", "image", "video"]
-    data: Optional[str] = None  # For text analysis
-
-class AnalyzeResponse(BaseModel):
-    model_config = ConfigDict(extra="ignore")
-    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    prediction: Literal["AI Generated", "Human Written", "Mixed"]
-    confidence: float
-    type: Literal["text", "image", "video"]
-    timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
-
-class HumanizeRequest(BaseModel):
-    text: str
-
-class HumanizeResponse(BaseModel):
-    original_text: str
-    humanized_text: str
-
-class HistoryItem(BaseModel):
-    model_config = ConfigDict(extra="ignore")
-    id: str
-    prediction: str
-    confidence: float
-    type: str
-    timestamp: datetime
-    preview: Optional[str] = None
-
-
-# ===== HELPER FUNCTIONS =====
-def hash_password(password: str) -> str:
-    return pwd_context.hash(password)
-
-def verify_password(plain_password: str, hashed_password: str) -> bool:
-    return pwd_context.verify(plain_password, hashed_password)
-
-def create_access_token(data: dict) -> str:
-    to_encode = data.copy()
-    expire = datetime.now(timezone.utc) + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
-    to_encode.update({"exp": expire})
-    encoded_jwt = jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
-    return encoded_jwt
-
-async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(security)) -> User:
-    try:
-        token = credentials.credentials
-        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
-        user_id: str = payload.get("sub")
-        if user_id is None:
-            raise HTTPException(status_code=401, detail="Invalid authentication credentials")
-        
-        user_doc = await db.users.find_one({"id": user_id}, {"_id": 0, "password": 0})
-        if user_doc is None:
-            raise HTTPException(status_code=401, detail="User not found")
-        
-        # Convert ISO string timestamp back to datetime
-        if isinstance(user_doc.get('created_at'), str):
-            user_doc['created_at'] = datetime.fromisoformat(user_doc['created_at'])
-        
-        return User(**user_doc)
-    except jwt.ExpiredSignatureError:
-        raise HTTPException(status_code=401, detail="Token has expired")
-    except jwt.JWTError:
-        raise HTTPException(status_code=401, detail="Could not validate credentials")
-
-
-def mock_ai_detection(content_type: str, data: Optional[str] = None) -> tuple[str, float]:
-    """Mock AI detection logic - returns random results for MVP"""
-    predictions = ["AI Generated", "Human Written", "Mixed"]
+# ===== STARTUP EVENT =====
+@app.on_event("startup")
+async def startup_event():
+    """Initialize database with default data"""
     
-    # Generate somewhat realistic random results
-    rand = random.random()
+    # Create default admin if not exists
+    admin_email = "admin@plegiai.com"
+    admin_exists = await db.users.find_one({"email": admin_email})
     
-    if rand < 0.4:
-        prediction = "AI Generated"
-        confidence = random.uniform(65, 98)
-    elif rand < 0.8:
-        prediction = "Human Written"
-        confidence = random.uniform(60, 95)
-    else:
-        prediction = "Mixed"
-        confidence = random.uniform(50, 75)
+    if not admin_exists:
+        admin_user = User(
+            email=admin_email,
+            full_name="Admin User",
+            role="admin"
+        )
+        admin_doc = admin_user.model_dump()
+        admin_doc['created_at'] = admin_doc['created_at'].isoformat()
+        admin_doc['password'] = hash_password("Admin@123")
+        
+        await db.users.insert_one(admin_doc)
+        logger.info(f"Default admin created: {admin_email} / Admin@123")
     
-    return prediction, round(confidence, 2)
-
+    # Create default settings if not exists
+    settings_exists = await db.settings.find_one()
+    if not settings_exists:
+        default_settings = SystemSettings()
+        settings_dict = default_settings.model_dump()
+        settings_dict['updated_at'] = settings_dict['updated_at'].isoformat()
+        await db.settings.insert_one(settings_dict)
+        logger.info("Default settings created")
+    
+    # Create sample plagiarism database
+    doc_count = await db.documents.count_documents({})
+    if doc_count == 0:
+        sample_docs = [
+            {
+                "id": "sample_1",
+                "user_id": "system",
+                "title": "The Impact of Artificial Intelligence",
+                "content": "Artificial intelligence has revolutionized numerous industries by automating complex tasks and providing insights through data analysis. Machine learning algorithms can now process vast amounts of information to identify patterns and make predictions with remarkable accuracy.",
+                "created_at": datetime.now(timezone.utc).isoformat()
+            },
+            {
+                "id": "sample_2",
+                "user_id": "system",
+                "title": "Climate Change and Its Effects",
+                "content": "Climate change represents one of the most pressing challenges of our time. Rising global temperatures, melting ice caps, and extreme weather events are clear indicators of the environmental crisis we face. Immediate action is required to reduce greenhouse gas emissions and transition to renewable energy sources.",
+                "created_at": datetime.now(timezone.utc).isoformat()
+            },
+            {
+                "id": "sample_3",
+                "user_id": "system",
+                "title": "The Evolution of Technology",
+                "content": "Technology has evolved at an unprecedented pace over the past few decades. From the advent of personal computers to smartphones and cloud computing, each innovation has transformed how we live, work, and communicate. The future promises even more groundbreaking developments in fields like quantum computing and biotechnology.",
+                "created_at": datetime.now(timezone.utc).isoformat()
+            }
+        ]
+        await db.documents.insert_many(sample_docs)
+        logger.info(f"Created {len(sample_docs)} sample documents for plagiarism detection")
 
 # ===== ROUTES =====
 @api_router.get("/")
 async def root():
-    return {"message": "PlegiAi API v1.0"}
-
-
-# Authentication endpoints
-@api_router.post("/auth/register", response_model=Token, status_code=status.HTTP_201_CREATED)
-async def register(user_data: UserCreate):
-    # Check if user exists
-    existing_user = await db.users.find_one({"email": user_data.email})
-    if existing_user:
-        raise HTTPException(status_code=400, detail="Email already registered")
-    
-    # Create new user
-    user = User(
-        email=user_data.email,
-        full_name=user_data.full_name
-    )
-    
-    user_doc = user.model_dump()
-    user_doc['created_at'] = user_doc['created_at'].isoformat()
-    user_doc['password'] = hash_password(user_data.password)
-    
-    await db.users.insert_one(user_doc)
-    
-    # Create access token
-    access_token = create_access_token(data={"sub": user.id})
-    
-    return Token(access_token=access_token, token_type="bearer", user=user)
-
-
-@api_router.post("/auth/login", response_model=Token)
-async def login(credentials: UserLogin):
-    # Find user
-    user_doc = await db.users.find_one({"email": credentials.email})
-    if not user_doc:
-        raise HTTPException(status_code=401, detail="Invalid email or password")
-    
-    # Verify password
-    if not verify_password(credentials.password, user_doc['password']):
-        raise HTTPException(status_code=401, detail="Invalid email or password")
-    
-    # Remove sensitive data
-    user_doc.pop('password', None)
-    user_doc.pop('_id', None)
-    
-    # Convert ISO string timestamp back to datetime
-    if isinstance(user_doc.get('created_at'), str):
-        user_doc['created_at'] = datetime.fromisoformat(user_doc['created_at'])
-    
-    user = User(**user_doc)
-    
-    # Create access token
-    access_token = create_access_token(data={"sub": user.id})
-    
-    return Token(access_token=access_token, token_type="bearer", user=user)
-
-
-# Analysis endpoint
-@api_router.post("/analyze", response_model=AnalyzeResponse)
-async def analyze_content(
-    type: str = Form(...),
-    data: Optional[str] = Form(None),
-    file: Optional[UploadFile] = File(None),
-    current_user: User = Depends(get_current_user)
-):
-    """Unified endpoint for text, image, and video analysis"""
-    
-    # Validate type
-    if type not in ["text", "image", "video"]:
-        raise HTTPException(status_code=400, detail="Invalid type. Must be 'text', 'image', or 'video'")
-    
-    # Validate input
-    if type == "text" and not data:
-        raise HTTPException(status_code=400, detail="Text data is required for text analysis")
-    
-    if type in ["image", "video"] and not file:
-        raise HTTPException(status_code=400, detail=f"File is required for {type} analysis")
-    
-    # Mock AI detection
-    prediction, confidence = mock_ai_detection(type, data)
-    
-    # Create analysis result
-    result = AnalyzeResponse(
-        prediction=prediction,
-        confidence=confidence,
-        type=type
-    )
-    
-    # Store in history
-    history_doc = result.model_dump()
-    history_doc['timestamp'] = history_doc['timestamp'].isoformat()
-    history_doc['user_id'] = current_user.id
-    history_doc['preview'] = data[:100] if data else f"Uploaded {type}"
-    
-    await db.analysis_history.insert_one(history_doc)
-    
-    return result
-
-
-# Humanize endpoint (mocked)
-@api_router.post("/humanize", response_model=HumanizeResponse)
-async def humanize_text(
-    request: HumanizeRequest,
-    current_user: User = Depends(get_current_user)
-):
-    """Mock humanization endpoint - adds slight variations to text"""
-    
-    # Mock humanization - just adds a simple transformation
-    humanized = request.text.replace("AI", "human intelligence").replace("artificial", "natural")
-    humanized = f"{humanized} (This is a mock humanization for MVP purposes)"
-    
-    # Store in humanization history
-    history_doc = {
-        "id": str(uuid.uuid4()),
-        "user_id": current_user.id,
-        "original_text": request.text,
-        "humanized_text": humanized,
-        "timestamp": datetime.now(timezone.utc).isoformat()
+    return {
+        "message": "PlegiAi API v2.0 - AI Writing Assistant Platform",
+        "features": [
+            "Grammar Checker",
+            "Paraphraser",
+            "Plagiarism Checker",
+            "AI Detector",
+            "AI Humanizer",
+            "File Upload",
+            "Admin Panel"
+        ]
     }
-    
-    await db.humanization_history.insert_one(history_doc)
-    
-    return HumanizeResponse(
-        original_text=request.text,
-        humanized_text=humanized
-    )
 
+# Include all routers
+api_router.include_router(auth.router)
+api_router.include_router(grammar.router)
+api_router.include_router(paraphrase.router)
+api_router.include_router(plagiarism.router)
+api_router.include_router(ai_detector.router)
+api_router.include_router(humanizer.router)
+api_router.include_router(upload.router)
+api_router.include_router(admin_routes.router)
 
-# History endpoint
-@api_router.get("/history", response_model=List[HistoryItem])
-async def get_history(
-    current_user: User = Depends(get_current_user),
-    limit: int = 50
-):
-    """Get user's analysis history"""
-    
-    history_docs = await db.analysis_history.find(
-        {"user_id": current_user.id},
-        {"_id": 0}
-    ).sort("timestamp", -1).limit(limit).to_list(limit)
-    
-    # Convert ISO string timestamps back to datetime
-    for doc in history_docs:
-        if isinstance(doc.get('timestamp'), str):
-            doc['timestamp'] = datetime.fromisoformat(doc['timestamp'])
-    
-    return history_docs
-
-
-# Include the router in the main app
+# Include the API router in the main app
 app.include_router(api_router)
 
+# CORS Middleware
 app.add_middleware(
     CORSMiddleware,
     allow_credentials=True,
@@ -314,7 +131,6 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
 
 @app.on_event("shutdown")
 async def shutdown_db_client():
